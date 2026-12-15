@@ -73,22 +73,22 @@ def parse_host_edid(response, expected_id=42):
         return None
 
 
+def parse_avinput_edid(response, expected_id=42):
+    result = successful_result(response, expected_id)
+    value = result.get("EDID") if result is not None else None
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        decoded = base64.b64decode(value + "=" * (-len(value) % 4), validate=True)
+    except (binascii.Error, ValueError, TypeError):
+        return None
+    return value, decoded
+
+
 def parse_ms12_config(response, expected_id=42):
     result = successful_result(response, expected_id)
     value = result.get("ms12config") if result is not None else None
     return value if isinstance(value, str) else None
-
-
-def parse_device_info_host_edid(response, expected_id=42):
-    body = jsonrpc_envelope(response, expected_id)
-    result = body.get("result") if body is not None else None
-    value = result.get("EDID") if isinstance(result, dict) else None
-    if not isinstance(value, str):
-        return None
-    try:
-        return base64.b64decode(value + "=" * (-len(value) % 4), validate=True)
-    except (binascii.Error, ValueError, TypeError):
-        return None
 
 
 def load_approved_edid_configuration():
@@ -155,15 +155,19 @@ def read_ms12_config(expected_id=42):
     return config
 
 
-def read_device_info_host_edid(expected_id=43):
-    response = send_curl_command(
-        DSHostApis.get_device_info_host_edid(request_id=expected_id)
-    )
-    log_info(f"DeviceInfo.hostedid response: {response}")
-    data = parse_device_info_host_edid(response, expected_id)
-    if data is None:
-        raise CaseFailure("DeviceInfo.hostedid returned an invalid response")
-    return data
+def response_rejected(response, expected_id=42):
+    body = jsonrpc_envelope(response, expected_id)
+    if body is None:
+        return False
+    if "error" in body:
+        error = body["error"]
+        return (
+            isinstance(error, dict)
+            and type(error.get("code")) is int
+            and isinstance(error.get("message"), str)
+        )
+    result = body.get("result")
+    return isinstance(result, dict) and result.get("success") is False
 
 
 def establish_approved_edid():

@@ -464,7 +464,7 @@ uint32_t dDisplayAIDLImpl::GetDisplaySurroundMode(const int32_t videoPortHandle,
 uint32_t dDisplayAIDLImpl::GetDisplayEDID(const int32_t videoPortHandle, uint8_t edidBytes[], const uint16_t edidBytesLength)
 {
     return CopyEdidBytes(videoPortHandle, edidBytes, edidBytesLength);
-[O}
+}
 
 uint32_t dDisplayAIDLImpl::GetDisplayEdidBytes(const int32_t handle, uint8_t edIdBytes[], const uint16_t edidLength)
 {
@@ -548,7 +548,7 @@ uint32_t dDisplayAIDLImpl::GetDisplayEdid(const int32_t handle, DisplayEDID& edI
     if (!FindDevice(handle, device)) {
         return WPEFramework::Core::ERROR_UNAVAILABLE;
     }
-[I    std::vector<uint8_t> raw;
+    std::vector<uint8_t> raw;
     if (!GetEdid(handle, raw)) {
         DSLOG_ERR(" No EDID available for handle=%d", handle);
         return WPEFramework::Core::ERROR_UNAVAILABLE;
@@ -679,4 +679,3 @@ void dDisplayAIDLImpl::OnStateChanged(const int32_t handle, HdmiOutput::State ol
         NotifyHotPlug(handle, false);
     }
 }
-

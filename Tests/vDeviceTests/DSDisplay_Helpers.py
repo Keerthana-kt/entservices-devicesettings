@@ -12,8 +12,12 @@ import time
 import DSDisplay_Curl as DSDisplayApis
 from DSDisplay_Utils import (
     HDMIOUT_CMD_BASE, HDMIOUT_OUTPUT_PORT, JsonRpcEventListener, StimulusUnavailable,
+    PLUGIN_INIT_WAIT,
     JSONRPC_REQUEST_TIMEOUT, VCOMPONENT_NO_HTTP_ACK,
+    activate_plugin, deactivate_plugin,
     log_info, log_success, log_warning, send_curl_command,
+    send_invalid_vcomponent_command,
+    send_vcomponent_negative_payload,
     send_vcomponent_command, send_vcomponent_payload,
 )
 
@@ -92,13 +96,19 @@ def repeater_result(response, expected_id=42):
     return value if type(value) is bool else None
 
 
-def _post(yaml_name, verify_by_readback=False):
+def _post(yaml_name, verify_by_readback=False, verify_by_event=False):
     check(HDMIOUT_OUTPUT_PORT == 0,
           "The supplied RAFT configurations select port 0; port overrides are unsupported")
     path = Path(HDMIOUT_CMD_BASE) / yaml_name
     log_info(f"Sending approved RAFT HDMI Output configuration unchanged: {path}")
     status, body = send_vcomponent_command(path)
     log_warning(f"RAFT {yaml_name} acknowledgement: HTTP {status}: {body}")
+    if status == VCOMPONENT_NO_HTTP_ACK and verify_by_event:
+        log_warning(
+            f"{yaml_name}: no HTTP acknowledgement; the expected downstream event "
+            "must verify delivery"
+        )
+        return body
     if status == VCOMPONENT_NO_HTTP_ACK and verify_by_readback:
         log_warning(
             f"{yaml_name}: no HTTP acknowledgement; continuing the EDID setup sequence "
@@ -110,11 +120,17 @@ def _post(yaml_name, verify_by_readback=False):
     return body
 
 
-def _post_payload(command, params, verify_by_readback=False):
+def _post_payload(command, params, verify_by_readback=False, verify_by_event=False):
     status, body = send_vcomponent_payload(
         command, {"port": HDMIOUT_OUTPUT_PORT, **params},
     )
     log_warning(f"RAFT {command} acknowledgement: HTTP {status}: {body}")
+    if status == VCOMPONENT_NO_HTTP_ACK and verify_by_event:
+        log_warning(
+            f"{command}: no HTTP acknowledgement; the expected downstream event "
+            "must verify delivery"
+        )
+        return body
     if status == VCOMPONENT_NO_HTTP_ACK and verify_by_readback:
         log_warning(
             f"{command}: no HTTP acknowledgement; verifying the result through readback"
@@ -125,10 +141,16 @@ def _post_payload(command, params, verify_by_readback=False):
     return body
 
 
-def hotplug(connected=True):
+def hotplug(connected=True, verify_by_event=False):
     if connected:
-        return _post("hdmioutput_hotplug_state.yaml", verify_by_readback=True)
-    return _post_payload("hotplug_state", {"connected": False})
+        return _post(
+            "hdmioutput_hotplug_state.yaml",
+            verify_by_readback=not verify_by_event,
+            verify_by_event=verify_by_event,
+        )
+    return _post_payload(
+        "hotplug_state", {"connected": False}, verify_by_event=verify_by_event,
+    )
 
 
 def edid(data):
@@ -176,23 +198,35 @@ def load_edid_configuration():
     return int(match.group(1)), bytes(data)
 
 
-def send_edid_configuration():
+def post_edid_configuration():
     port, data = load_edid_configuration()
     check(port == HDMIOUT_OUTPUT_PORT,
           f"Supplied EDID YAML port {port} differs from configured output port "
           f"{HDMIOUT_OUTPUT_PORT}; RAFT payload overrides are unsupported")
     _post("hdmioutput_edid_read.yaml", verify_by_readback=True)
     expected = data.ljust(256, b"\x00") if len(data) <= 256 else UNKNOWN
+    return expected
+
+
+def send_edid_configuration():
+    expected = post_edid_configuration()
     wait_for_edid(expected)
     return expected
 
 
-def hdcp(status=None, version=None):
+def hdcp(status=None, version=None, verify_by_event=False):
     if status is None and version is None:
-        return _post("hdmioutput_hdcp_status.yaml")
+        return _post(
+            "hdmioutput_hdcp_status.yaml",
+            verify_by_event=verify_by_event,
+        )
     check(status is not None and version is not None,
           "HDCP status and version must both be provided for a variant")
-    return _post_payload("hdcp_status", {"status": status, "version": version})
+    return _post_payload(
+        "hdcp_status",
+        {"status": status, "version": version},
+        verify_by_event=verify_by_event,
+    )
 
 
 def frame_rate_changed():
@@ -209,6 +243,8 @@ def require_verified(feature):
 DISPLAY = DSDisplayApis.DISPLAY
 
 EVENT = "connectedVideoDisplaysUpdated"
+HDCP_PROFILE = "org.rdk.HdcpProfile"
+HDCP_EVENT = "onDisplayConnectionChanged"
 
 EVENT_TIMEOUT = float(os.environ.get("DSDISPLAY_EVENT_TIMEOUT", "8"))
 EDID_TIMEOUT = float(os.environ.get("DSDISPLAY_EDID_TIMEOUT", "20"))
@@ -232,6 +268,14 @@ class Unavailable(RuntimeError):
 def check(condition, message):
     if not condition:
         raise CaseFailure(message)
+
+
+def expect_vcomponent_rejection(yaml_name):
+    """Require an explicit HTTP client error for an invalid raw YAML fixture."""
+    status, body = send_invalid_vcomponent_command(yaml_name)
+    check(400 <= status < 500,
+          f"{yaml_name}: expected HTTP 4xx rejection, got HTTP {status}: {body}")
+    return status, body
 
 
 def rpc(method, params=None, timeout=None):
@@ -347,11 +391,106 @@ def aspect(expected="16x9", video_display="HDMI0", omit_params=False):
     return response
 
 
+def reject_invalid_vcomponent_configuration(yaml_name, verify_aspect=False):
+    baseline = capture_edid_baseline()
+    previous_aspect = aspect() if verify_aspect else None
+    status, body = send_invalid_vcomponent_command(yaml_name)
+    if status == VCOMPONENT_NO_HTTP_ACK:
+        log_warning(
+            f"{yaml_name}: endpoint returned no HTTP acknowledgement; "
+            "validating state preservation through readback"
+        )
+    if verify_aspect:
+        check(aspect() == previous_aspect,
+              f"{yaml_name}: invalid configuration changed the display aspect")
+    read_edid(baseline)
+    check(status == VCOMPONENT_NO_HTTP_ACK or 400 <= status < 500,
+          f"{yaml_name}: expected no HTTP acknowledgement or HTTP 4xx, "
+          f"got HTTP {status}: {body}")
+    return status, body
+
+
+def reject_invalid_vcomponent_payload(payload, verify_aspect=False):
+    baseline_edid = capture_edid_baseline()
+    baseline_aspect = aspect(expected=None) if verify_aspect else None
+    status, body = send_vcomponent_negative_payload(payload)
+    check(
+        400 <= status < 500,
+        f"Invalid RAFT payload was not rejected with HTTP 4xx: HTTP {status}: {body}",
+    )
+    check(current_edid() == baseline_edid,
+          "Invalid RAFT payload changed the readable EDID")
+    if baseline_aspect is not None:
+        current_aspect = aspect(expected=None)
+        check(
+            current_aspect == baseline_aspect,
+            f"Invalid RAFT payload changed display aspect: "
+            f"{baseline_aspect} -> {current_aspect}",
+        )
+    return status, body
+
+
 def listener(case_id):
     connection = JsonRpcEventListener(DISPLAY.rsplit(".", 1)[0], EVENT,
                                       f"ID_{case_id}_display", timeout=EVENT_TIMEOUT)
     check(connection.connect(), f"{case_id}: event subscription failed")
     return connection
+
+
+def hdcp_profile_listener(case_id):
+    connection = JsonRpcEventListener(
+        HDCP_PROFILE,
+        HDCP_EVENT,
+        f"ID_{case_id}_hdcp",
+        timeout=EVENT_TIMEOUT,
+    )
+    check(connection.connect(), f"{case_id}: HDCP event subscription failed")
+    return connection
+
+
+def authenticated_hdcp_status(value, source):
+    check(isinstance(value, dict), f"{source}: HDCPStatus must be an object: {value!r}")
+    check(value.get("isConnected") is True,
+          f"{source}: expected isConnected=true: {value}")
+    check(value.get("isHDCPCompliant") is True,
+          f"{source}: expected isHDCPCompliant=true: {value}")
+    check(value.get("isHDCPEnabled") is True,
+          f"{source}: expected isHDCPEnabled=true: {value}")
+    check(type(value.get("hdcpReason")) is int,
+          f"{source}: hdcpReason must be an integer: {value}")
+    for field in (
+        "supportedHDCPVersion",
+        "receiverHDCPVersion",
+        "currentHDCPVersion",
+    ):
+        check(value.get(field) == "2.2",
+              f"{source}: expected {field}='2.2': {value}")
+    return value
+
+
+def expect_authenticated_hdcp_event(connection):
+    params = connection.wait_for_event(
+        lambda value: isinstance(value.get("HDCPStatus"), dict),
+        timeout=EVENT_TIMEOUT,
+    )
+    check(isinstance(params, dict),
+          f"missing {HDCP_EVENT} notification from {HDCP_PROFILE}")
+    return authenticated_hdcp_status(
+        params.get("HDCPStatus"),
+        f"{HDCP_PROFILE}.{HDCP_EVENT}",
+    )
+
+
+def current_hdcp_status():
+    response = rpc(f"{HDCP_PROFILE}.getHDCPStatus")
+    check("error" not in response, f"{HDCP_PROFILE}.getHDCPStatus: {response}")
+    value = response.get("result")
+    check(isinstance(value, dict) and value.get("success") is True,
+          f"{HDCP_PROFILE}.getHDCPStatus: expected result.success=true: {response}")
+    return authenticated_hdcp_status(
+        value.get("HDCPStatus"),
+        f"{HDCP_PROFILE}.getHDCPStatus",
+    )
 
 
 def expect_event(connection, connected):
@@ -384,3 +523,11 @@ def unavailable_feature(feature):
         require_verified(feature)
     except StimulusUnavailable as exc:
         raise Unavailable(str(exc)) from exc
+
+
+def restart_display_settings_client():
+    callsign = "org.rdk.DisplaySettings"
+    check(deactivate_plugin(callsign), f"failed to deactivate {callsign}")
+    time.sleep(PLUGIN_INIT_WAIT)
+    check(activate_plugin(callsign), f"failed to activate {callsign}")
+    time.sleep(PLUGIN_INIT_WAIT)

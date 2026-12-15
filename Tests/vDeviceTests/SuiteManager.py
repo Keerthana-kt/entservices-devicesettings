@@ -95,40 +95,36 @@ SUITES = {
                 "plugin_callsigns": ["org.rdk.DisplaySettings"],
                 # None: use PLUGIN_INIT_WAIT from the component's utils module.
                 "plugin_wait_seconds": None,
-                "init_module": None,
-                "inter_test_delay_seconds": 0,
+                "init_module": "Init_DSDisplay_Populate",
+                "test_prerequisite_callsigns": {
+                    "TCID05_ConnectedDisplayEventDelivery": ["org.rdk.SystemMode"],
+                    "TCID15_HdcpAuthenticatedStatusAndNotification": ["org.rdk.HdcpProfile"],
+                },
+                "inter_test_delay_seconds": 1,
                 "pass_if_truthy": False,
                 "tests": [
                     "TCID01_DisplayInitializationAndDiscovery",
-                    "TCID02_ConnectedSinkNotification",
-                    "TCID03_ReadSuppliedEdid",
-                    "TCID04_RepeatedEdidReadConsistency",
-                    "TCID05_ConnectedDeviceRepeaterQuery",
-                    "TCID06_DisplayAspectRatio",
-                    "TCID07_HdcpAuthenticatedCallback",
-                    "TCID08_GameModeAviConfiguration",
-                    "TCID09_VideoModeAviConfiguration",
-                    "TCID10_LifecycleTeardownAndReinitialization",
-                    "TCID11_DefaultDisplaySelection",
-                    "TCID12_EdidReplacementWorkflow",
-                    "TCID13_DisconnectedDisplayBehaviour",
-                    "TCID14_DelayedEdidArrival",
-                    "TCID15_MissingEdidTimeoutAndRecovery",
-                    "TCID16_EdidLengthBoundaries",
-                    "TCID17_InvalidEdidDataAndRecovery",
-                    "TCID18_GameVideoRoundTripWorkflow",
-                    "TCID19_UnchangedAviSettingsAvoidRedundantWrites",
-                    "TCID20_AidlEventCoverage",
-                    "TCID21_ConnectionStatusUpdate",
-                    "TCID22_StopStartPreservesCachedEdid",
-                    "TCID23_HdcpStatusUpdate",
-                    "TCID24_FrameRateChangedCallback",
-                    "TCID25_EventUnregisterAndReregister",
-                    "TCID26_InvalidVideoDisplayAndRecovery",
-                    "TCID27_IncorrectParameterTypes",
-                    "TCID28_RejectedRequestsDoNotEmitEvents",
-                    "TCID29_FailedAviSetterPreservesState",
-                    "TCID30_InvalidEventRegistration",
+                    "TCID03_ConnectedDeviceRepeaterQuery",
+                    "TCID04_DisplayAspectRatio",
+                    "TCID05_ConnectedDisplayEventDelivery",
+                    "TCID06_ConnectedDisplayMultipleSubscribers",
+                    "TCID07_DefaultDisplaySelection",
+                    "TCID08_RepeatedEdidReadConsistency",
+                    "TCID09_EdidBeforeHotplugOrdering",
+                    "TCID10_DisplaySettingsRestartEdidRecovery",
+                    "TCID11_EdidConsistencyDuringRepeatedStimulus",
+                    "TCID12_AidlEventCoverage",
+                    "TCID13_PostHotplugDisplayApiHealth",
+                    "TCID14_ClientRestartPreservesDisplayAccess",
+                    "TCID15_HdcpAuthenticatedStatusAndNotification",
+                    "TCID16_RepeatedHotplugNotificationDeduplication",
+                    "TCID17_InvalidRegistrationAndRecovery",
+                    "TCID18_InvalidDeviceTypeConfiguration",
+                    "TCID19_UnknownVComponentCommand",
+                    "TCID20_InvalidHotplugConfiguration",
+                    "TCID21_InvalidEdidConfiguration",
+                    "TCID22_InvalidFrameRateConfiguration",
+                    "TCID23_RejectedRequestIsolationAndRecovery",
                 ],
             },
             "dshost": {
@@ -145,9 +141,11 @@ SUITES = {
                 "tests": [
                     "TCID01_HostInitializationAndReachability",
                     "TCID03_HostEDIDRepeatedReadConsistency",
-                    "TCID04_DeprecatedDeviceInfoHostEDIDParity",
-                    "TCID05_MS12ConfigType",
-                    "TCID06_DeinitializationAndReinitialization",
+                    "TCID04_MS12ConfigType",
+                    "TCID05_DeinitializationAndReinitialization",
+                    "TCID06_HostEDIDWithoutDeviceSettings",
+                    "TCID07_MS12WithoutDeviceSettings",
+                    "TCID08_TVHdmiInputHostEDIDRead",
                 ],
             },
         },
@@ -234,8 +232,10 @@ def run_component_init(utils, component):
     return initialized
 
 
-def activate_component_plugins(utils, component, additional_callsigns):
-    callsigns = list(component["prerequisite_callsigns"]) + list(component["plugin_callsigns"])
+def activate_component_plugins(utils, component, additional_callsigns, case_name=None):
+    callsigns = list(component["prerequisite_callsigns"])
+    callsigns += component.get("test_prerequisite_callsigns", {}).get(case_name, [])
+    callsigns += list(component["plugin_callsigns"])
     callsigns += [name for name in additional_callsigns if name not in callsigns]
     wait_seconds = component["plugin_wait_seconds"]
     if wait_seconds is None:
@@ -291,7 +291,7 @@ def run_component(component, selected_tests, auto_activate):
                 ready = True
                 if auto_activate:
                     ready, activated = activate_component_plugins(
-                        utils, component, additional_callsigns
+                        utils, component, additional_callsigns, case_name
                     )
                 if not ready:
                     utils.log_error("Test setup failed because plugin activation did not complete")

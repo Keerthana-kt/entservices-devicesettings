@@ -1,13 +1,13 @@
 devicesettings L3 vDevice Test Suite
 ====================================
 
-Unified runner for the devicesettings L3 vDevice suites. All 63 test modules
+Unified runner for the devicesettings L3 vDevice suites. All 57 test modules
 live in Testcases/, and the components form this hierarchy:
 
   devicesettings
     |- hdmiin      AV Input (HDMI IN) - 28 tests, TCID01-TCID30 (utils.py)
-    |- dsdisplay   DisplaySettings    - 30 tests, TCID01-TCID30 (DSDisplay_Utils.py)
-    `- dshost      DS Host            - 5 tests, TCID01-TCID06  (DSHost_Utils.py)
+    |- dsdisplay   DisplaySettings    - 22 tests, TCID01-TCID23 (DSDisplay_Utils.py)
+    `- dshost      DS Host            - 7 tests, TCID01-TCID08  (DSHost_Utils.py)
 
 Each component keeps its own support module, plugin lifecycle, and timing
 behaviour. Test cases are not shared between components.
@@ -25,7 +25,7 @@ Run from this directory (vDeviceTests/):
 
 Run a single test (requires a single component):
   python3 SuiteManager.py hdmiin --test TCID03_StartStopInput
-  python3 SuiteManager.py dsdisplay --test TCID03_ReadSuppliedEdid
+  python3 SuiteManager.py dsdisplay --test TCID08_RepeatedEdidReadConsistency
   python3 SuiteManager.py dshost --test TCID03_HostEDIDRepeatedReadConsistency
 
   python3 SuiteManager.py hdmiin --list               # list one component
@@ -42,10 +42,11 @@ Plugins per component:
 - hdmiin     : org.rdk.DeviceSettings, org.rdk.AVInput
 - dsdisplay  : org.rdk.DeviceSettings, org.rdk.DisplaySettings
 - dshost     : org.rdk.DeviceSettings, org.rdk.DisplaySettings
-- dshost TCID04 additionally activates DeviceInfo.
+- dsdisplay TCID05 additionally activates org.rdk.SystemMode and TCID15
+  org.rdk.HdcpProfile; dshost TCID08 additionally activates AVInput.
 
 Note: Plugin activation timing and the inter-test delay differ per component
-(HDMI IN sleeps 6 s after activation and 1 s after each test; dsDisplay and
+(HDMI IN and dsDisplay sleep 1 s after each test; dsHost has no delay. dsDisplay and
 dsHost use their PLUGIN_INIT_WAIT setting). See the component sections below.
 
 Disable automatic plugin lifecycle management only if needed:
@@ -169,19 +170,18 @@ Troubleshooting:
 - On "connection refused", verify WPEFramework JSON-RPC is reachable using the
   endpoint overrides above.
 
-DSDISPLAY (dsdisplay, TCID01-TCID30)
+DSDISPLAY (dsdisplay, TCID01-TCID23)
 ====================================
-DisplaySettings L3 suite. The suite covers DS lifecycle, RAFT-backed sink
-connection and EDID, aspect ratio, repeater, HDCP, AVI, event delivery,
-invalid-request handling, and EDID boundary/recovery workflows.
-Cases requiring AIDL trace or externally controlled GAME/VIDEO state report
-SKIPPED when that evidence is unavailable rather than claiming a false pass.
+DisplaySettings L3 suite (23 cases). It covers display initialization and discovery,
+EDID readback and consistency, aspect ratio, repeater query, connected-display
+and HDCP event delivery, restart recovery, and invalid HDMI Output vComponent
+configurations. Cases return True, False, or SKIPPED.
 
 Support modules (vDeviceTests/):
   DSDisplay_Utils.py          Transport, logging, timing, plugin lifecycle
   DSDisplay_Curl.py           DisplaySettings JSON-RPC request builders
   DSDisplay_Helpers.py        Shared JSON-RPC response parsing
-  DSDisplay_Fixtures.py       Deterministic EDID fixtures
+  Init_DSDisplay_Populate.py  Per-test reachability initialization
   vcomponent_configurations/dsdisplay/commands/
                               Supplied HDMI Output RAFT YAML commands
 
@@ -197,8 +197,6 @@ HDMI OUTPUT vCOMPONENT
   HDMIOUT_VCOMPONENT_PORT        RAFT port (default: 8083)
   DSDISPLAY_EVENT_TIMEOUT        Event/readback timeout in seconds (default: 8)
   DSDISPLAY_EDID_TIMEOUT         EDID delivery/readback timeout (default: 20)
-  DSDISPLAY_DEVICE_OPTIMIZE_STATE
-                                 Confirmed external mode for TCID08/09
 
 HDMI OUTPUT vCOMPONENT
 send_vcomponent_command posts only one of the four supplied YAML fixtures,
@@ -214,9 +212,9 @@ Adding dsDisplay test cases:
 4. Put reusable request builders and parsers in DSDisplay_Curl.py and
    DSDisplay_Helpers.py instead of duplicating protocol logic in test modules.
 
-DSHOST (dshost, TCID01-TCID06)
+DSHOST (dshost, TCID01-TCID08)
 ==============================
-DSHost L3 suite for the approved STB-profile DSHost scenarios.
+DSHost L3 suite for the profile-aware STB and TV DSHost scenarios.
 
 Current DSHost COM-RPC surface:
   IDeviceSettingsHost::GetEDID
@@ -260,18 +258,25 @@ fixed hdmioutput/edid_read schema and port 0 are accepted. A curl 52 empty reply
 is treated only as unconfirmed delivery; the testcase must subsequently read
 the exact expected bytes through readHostEDID before it can pass.
 
+Profile selection: RDK_PROFILE is read from DSHOST_PROFILE, the RDK_PROFILE
+environment variable, or /etc/device.properties. STB-only cases TCID01, 02, 03,
+05 and 06 are skipped on TV; TCID08 is skipped unless the profile is TV; MS12
+cases TCID04 and TCID07 run on both.
+
 Test cases
 TCID01 Verifies initialization through exact STB EDID callback/readback and
        MS12 configuration reachability.
 TCID02 (not present; its approved-EDID read check is covered by TCID03.)
-TCID03 Injects the approved EDID, verifies exact readHostEDID bytes, then three repeat reads.
-TCID04 Compares deprecated DeviceInfo.hostedid with DisplaySettings.readHostEDID.
-TCID05 Validates CONFIG_Z/CONFIG_X/CONFIG_Y/CONFIG_NONE from persisted MS12 data.
-TCID06 Restarts DeviceSettings/DisplaySettings, reinjects the approved EDID, and
+TCID03 Injects once and verifies three additional cached reads are identical.
+TCID04 Validates CONFIG_Z/CONFIG_X/CONFIG_Y/CONFIG_NONE from persisted MS12 data.
+TCID05 Restarts DeviceSettings/DisplaySettings, reinjects the approved EDID, and
        verifies EDID and MS12 recovery.
+TCID06 Deactivates DeviceSettings, verifies readHostEDID returns "unknown", then
+       reactivates it and verifies exact EDID recovery.
+TCID07 Deactivates DeviceSettings, verifies getSupportedMS12Config is rejected,
+       then reactivates it and verifies recovery.
+TCID08 On TV, reads and writes back the AVInput port-0 EDID and verifies
+       readHostEDID returns the same bytes.
 
 CPU temperature and chipset ID are not DSHost APIs. Preferred sleep mode and
-dsGetVersion are absent from the current DSHost interface and are not tested.
-
-The DeviceInfo Controller callsign is DeviceInfo and the versioned JSON-RPC
-route used for deprecated parity coverage is DeviceInfo.1.hostedid.
+dsGetVersion and deprecated DeviceInfo.hostedid are not DSHost APIs under test.

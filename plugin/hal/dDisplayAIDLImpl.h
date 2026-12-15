@@ -110,4 +110,3 @@ private:
     std::vector<Device> _devices;
     std::atomic<bool> _opened;
 };
-

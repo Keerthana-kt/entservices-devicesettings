@@ -26,16 +26,38 @@ if EVENT_TIMEOUT <= 0:
 BASE_DIR = Path(__file__).resolve().parent
 PORT0_HOTPLUG_YAML = BASE_DIR / "vcomponent_configurations" / "dshost" / "commands" / "hdmioutput_hotplug_state.yaml"
 
+
+def get_rdk_profile():
+    for variable in ("DSHOST_PROFILE", "RDK_PROFILE"):
+        value = os.environ.get(variable, "").strip().upper()
+        if value in ("STB", "TV"):
+            return value
+
+    properties_path = Path(
+        os.environ.get("DSHOST_DEVICE_PROPERTIES", "/etc/device.properties")
+    )
+    try:
+        lines = properties_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        key, separator, value = line.partition("=")
+        if separator and key.strip() == "RDK_PROFILE":
+            profile = value.strip().upper()
+            return profile if profile in ("STB", "TV") else None
+    return None
+
+
 def _default_edid_config():
     candidates = [
         BASE_DIR
         / "vcomponent_configurations"
-        / "dshost"
+        / "dsdisplay"
         / "commands"
         / "hdmioutput_edid_read.yaml",
         BASE_DIR
         / "vcomponent_configurations"
-        / "dsdisplay"
+        / "dshost"
         / "commands"
         / "hdmioutput_edid_read.yaml",
     ]

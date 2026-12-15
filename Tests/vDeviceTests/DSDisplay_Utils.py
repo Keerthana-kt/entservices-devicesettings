@@ -157,7 +157,7 @@ class StimulusUnavailable(RuntimeError):
 VCOMPONENT_NO_HTTP_ACK = -52
 
 
-def _send_output(command, payload=None):
+def _send_output(command, payload=None, expected_http_rejection=False):
     try:
         completed = subprocess.run(
             command, input=payload, text=True, capture_output=True,
@@ -182,7 +182,10 @@ def _send_output(command, payload=None):
         log_error(f"HDMI Output missing HTTP status: {completed.stdout!r}")
         return 0, completed.stdout
     if not 200 <= status < 300:
-        log_error(f"HDMI Output HTTP {status}: {body}")
+        if expected_http_rejection and 400 <= status < 500:
+            log_warning(f"HDMI Output expected HTTP rejection {status}: {body}")
+        else:
+            log_error(f"HDMI Output HTTP {status}: {body}")
     return status, body
 
 
@@ -200,13 +203,53 @@ APPROVED_VCOMPONENT_COMMANDS = (
     "hdmioutput_frame_rate_changed.yaml",
 )
 
+INVALID_VCOMPONENT_PAYLOADS = {
+    "hdmioutput_invalid_device_type.yaml": (
+        "invalid_device_type:\n"
+        "  command: hotplug_state\n"
+        "  description: Invalid HDMI Output component type.\n"
+        "  params:\n"
+        "    port: 0\n"
+        "    connected: true\n"
+    ),
+    "hdmioutput_invalid_command.yaml": (
+        "hdmioutput:\n"
+        "  command: unsupported_command\n"
+        "  description: Invalid HDMI Output command.\n"
+        "  params:\n"
+        "    port: 0\n"
+    ),
+    "hdmioutput_invalid_hotplug_state.yaml": (
+        "hdmioutput:\n"
+        "  command: hotplug_state\n"
+        "  description: Invalid hotplug connection value type.\n"
+        "  params:\n"
+        "    port: 0\n"
+        "    connected: \"connected\"\n"
+    ),
+    "hdmioutput_invalid_edid_read.yaml": (
+        "hdmioutput:\n"
+        "  command: edid_read\n"
+        "  description: EDID data contains a value outside the byte range.\n"
+        "  params:\n"
+        "    port: 0\n"
+        "    data: [0x100]\n"
+    ),
+    "hdmioutput_invalid_frame_rate_changed.yaml": (
+        "hdmioutput:\n"
+        "  command: frame_rate_changed\n"
+        "  description: Frame-rate port must be an integer.\n"
+        "  params:\n"
+        "    port: \"zero\"\n"
+    ),
+}
+
 VCOMPONENT_PAYLOAD_DESCRIPTIONS = {
     "hotplug_state": "Sends the hotplug event for HDMI output port.",
     "edid_read": "Sends the EDID read event for HDMI output port.",
     "hdcp_status": "Sends the HDCP status event for HDMI output port.",
-    "frame_rate_changed": "Sends the frame-rate-changed event for HDMI output port.",
+    "frame_rate_changed": "Sends the frame-rate-changed event for HDMI Output port.",
 }
-
 
 def send_vcomponent_command(yaml_file_path):
     """Post only an approved configuration file, without rewriting its payload."""
@@ -222,6 +265,31 @@ def send_vcomponent_command(yaml_file_path):
     return _send_output(
         _output_curl() + ["--data-binary", f"@{path}", HDMIOUT_VCOMPONENT_API_URL]
     )
+
+
+def send_vcomponent_negative_payload(payload):
+    """Post an intentionally invalid YAML payload without creating a fixture file."""
+    if not isinstance(payload, str) or not payload.strip():
+        log_error("Invalid negative HDMI Output payload")
+        return 0, "Negative HDMI Output payload must be a nonempty string"
+    log_info(
+        f"Posting negative RAFT HDMI Output payload to "
+        f"{HDMIOUT_VCOMPONENT_API_URL}: {payload}"
+    )
+    return _send_output(
+        _output_curl() + ["--data-binary", "@-", HDMIOUT_VCOMPONENT_API_URL],
+        payload,
+        expected_http_rejection=True,
+    )
+
+
+def send_invalid_vcomponent_command(yaml_name):
+    """Send one allowlisted invalid configuration through the raw-payload path."""
+    if not isinstance(yaml_name, str) or yaml_name not in INVALID_VCOMPONENT_PAYLOADS:
+        detail = f"Unsupported negative HDMI Output configuration: {yaml_name!r}"
+        log_error(detail)
+        return 0, detail
+    return send_vcomponent_negative_payload(INVALID_VCOMPONENT_PAYLOADS[yaml_name])
 
 
 def _yaml_payload_value(value, *, list_item=False):
@@ -256,9 +324,9 @@ def _build_vcomponent_payload(command, params):
             else:
                 items = [_yaml_payload_value(item, list_item=True) for item in value]
                 row_size = 4 if key == "data_hex_chunks" else 16
-                rows = [", ".join(items[offset:offset + row_size])
+                rows = [items[offset:offset + row_size]
                         for offset in range(0, len(items), row_size)]
-                rendered = "[" + ",\n            ".join(rows) + "]"
+                rendered = "[" + ",\n            ".join(", ".join(row) for row in rows) + "]"
         else:
             rendered = _yaml_payload_value(value)
         lines.append(f"    {key}: {rendered}")
@@ -294,7 +362,10 @@ def send_vcomponent_payload(command, params):
             temp_file.write(payload)
             temp_file.flush()
             temp_path = temp_file.name
-        log_info(f"Posting RAFT HDMI Output {command} to {HDMIOUT_VCOMPONENT_API_URL}: {payload}")
+        log_info(
+            f"Posting RAFT HDMI Output {command} to "
+            f"{HDMIOUT_VCOMPONENT_API_URL}: {payload}"
+        )
         return _send_output(
             _output_curl() + ["--data-binary", f"@{temp_path}", HDMIOUT_VCOMPONENT_API_URL]
         )
@@ -444,13 +515,17 @@ class JsonRpcEventListener:
 
     def connect(self):
         try:
+            log_info(f"Opening JSON-RPC WebSocket at {WPEFRAMEWORK_JSONRPC_URL}")
             self._socket = _WebSocket.connect(WPEFRAMEWORK_JSONRPC_URL, self.timeout)
-            self._socket.send({
+            request = {
                 "jsonrpc": "2.0", "id": 1,
                 "method": f"{self.callsign}.1.register",
                 "params": {"event": self.event_name, "id": self.listener_id},
-            })
+            }
+            log_info(f"WebSocket registration request: {json.dumps(request)}")
+            self._socket.send(request)
             response = self._receive_until(lambda msg: msg.get("id") == 1, self.timeout)
+            log_info(f"WebSocket registration response: {json.dumps(response)}")
             if (not response or response.get("jsonrpc") != "2.0"
                     or "result" not in response or response["result"] is False
                     or isinstance(response["result"], dict)
@@ -489,6 +564,8 @@ class JsonRpcEventListener:
                 and (predicate is None or predicate(params))
             )
         message = self._receive_until(matches, self.timeout if timeout is None else timeout)
+        if message is not None:
+            log_info(f"WebSocket notification: {json.dumps(message)}")
         return message["params"] if message else None
 
     def close(self):
