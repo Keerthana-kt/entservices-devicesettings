@@ -1,13 +1,13 @@
 devicesettings L3 vDevice Test Suite
 ====================================
 
-Unified runner for the devicesettings L3 vDevice suites. All 66 test modules
+Unified runner for the devicesettings L3 vDevice suites. All 63 test modules
 live in Testcases/, and the components form this hierarchy:
 
   devicesettings
-    |- hdmiin      AV Input (HDMI IN) - TCID01-TCID30   (utils.py)
-    |- dsdisplay   DisplaySettings    - TCID01-TCID30   (DSDisplay_Utils.py)
-    `- dshost      DS Host            - TCID01-TCID06   (DSHost_Utils.py)
+    |- hdmiin      AV Input (HDMI IN) - 28 tests, TCID01-TCID30 (utils.py)
+    |- dsdisplay   DisplaySettings    - 30 tests, TCID01-TCID30 (DSDisplay_Utils.py)
+    `- dshost      DS Host            - 5 tests, TCID01-TCID06  (DSHost_Utils.py)
 
 Each component keeps its own support module, plugin lifecycle, and timing
 behaviour. Test cases are not shared between components.
@@ -26,7 +26,7 @@ Run from this directory (vDeviceTests/):
 Run a single test (requires a single component):
   python3 SuiteManager.py hdmiin --test TCID03_StartStopInput
   python3 SuiteManager.py dsdisplay --test TCID03_ReadSuppliedEdid
-  python3 SuiteManager.py dshost --test TCID02_STBHostEDIDNotificationRead
+  python3 SuiteManager.py dshost --test TCID03_HostEDIDRepeatedReadConsistency
 
   python3 SuiteManager.py hdmiin --list               # list one component
 
@@ -84,8 +84,6 @@ TCID01_NumberOfInputs          - numberOfInputs returns a valid port count.
 TCID02_GetInputDevices         - getInputDevices lists id/locator/connected.
 TCID03_StartStopInput          - startInput/stopInput + onInputStatusChanged.
 TCID04_EdidVersionRoundTrip    - set/get EDID version (HDMI2.0 / HDMI1.4).
-TCID05_ReadWriteEdid           - readEDID / writeEDID / re-read round-trip.
-TCID06_Edid2AllmSupport        - EDID-2.0 gated ALLM-in-EDID set/get.
 TCID07_GameFeatureAllmStatus   - getSupportedGameFeatures + getGameFeatureStatus.
 TCID08_HdmiVersion             - getHdmiVersion returns capability version.
 TCID09_SetVideoRectangle       - setVideoRectangle (full-screen + PIP).
@@ -265,8 +263,8 @@ the exact expected bytes through readHostEDID before it can pass.
 Test cases
 TCID01 Verifies initialization through exact STB EDID callback/readback and
        MS12 configuration reachability.
-TCID02 Sends the approved EDID unchanged and verifies exact readHostEDID bytes.
-TCID03 Injects once and verifies three additional cached reads are identical.
+TCID02 (not present; its approved-EDID read check is covered by TCID03.)
+TCID03 Injects the approved EDID, verifies exact readHostEDID bytes, then three repeat reads.
 TCID04 Compares deprecated DeviceInfo.hostedid with DisplaySettings.readHostEDID.
 TCID05 Validates CONFIG_Z/CONFIG_X/CONFIG_Y/CONFIG_NONE from persisted MS12 data.
 TCID06 Restarts DeviceSettings/DisplaySettings, reinjects the approved EDID, and

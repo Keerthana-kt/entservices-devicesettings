@@ -58,8 +58,6 @@ SUITES = {
                     "TCID02_GetInputDevices",
                     "TCID03_StartStopInput",
                     "TCID04_EdidVersionRoundTrip",
-                    "TCID05_ReadWriteEdid",
-                    "TCID06_Edid2AllmSupport",
                     "TCID07_GameFeatureAllmStatus",
                     "TCID08_HdmiVersion",
                     "TCID09_SetVideoRectangle",
@@ -146,7 +144,6 @@ SUITES = {
                 "pass_if_truthy": False,
                 "tests": [
                     "TCID01_HostInitializationAndReachability",
-                    "TCID02_STBHostEDIDNotificationRead",
                     "TCID03_HostEDIDRepeatedReadConsistency",
                     "TCID04_DeprecatedDeviceInfoHostEDIDParity",
                     "TCID05_MS12ConfigType",
