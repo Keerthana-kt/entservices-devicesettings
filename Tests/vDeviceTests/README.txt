@@ -1,13 +1,13 @@
 devicesettings L3 vDevice Test Suite
 ====================================
 
-Unified runner for the devicesettings L3 vDevice suites. All 57 test modules
+Unified runner for the devicesettings L3 vDevice suites. All 59 test modules
 live in Testcases/, and the components form this hierarchy:
 
   devicesettings
     |- hdmiin      AV Input (HDMI IN) - 28 tests, TCID01-TCID30 (utils.py)
     |- dsdisplay   DisplaySettings    - 22 tests, TCID01-TCID23 (DSDisplay_Utils.py)
-    `- dshost      DS Host            - 7 tests, TCID01-TCID08  (DSHost_Utils.py)
+    `- dshost      DS Host            - 9 tests, TCID01-TCID10  (DSHost_Utils.py)
 
 Each component keeps its own support module, plugin lifecycle, and timing
 behaviour. Test cases are not shared between components.
@@ -212,7 +212,7 @@ Adding dsDisplay test cases:
 4. Put reusable request builders and parsers in DSDisplay_Curl.py and
    DSDisplay_Helpers.py instead of duplicating protocol logic in test modules.
 
-DSHOST (dshost, TCID01-TCID08)
+DSHOST (dshost, TCID01-TCID10)
 ==============================
 DSHost L3 suite for the profile-aware STB and TV DSHost scenarios.
 
@@ -238,6 +238,8 @@ Configuration:
   DSHOST_TRANSPORT_TIMEOUT       seconds, default 15
   DSHOST_EVENT_TIMEOUT           EDID readback wait, default 8
   DSHOST_EDID_CONFIG             approved DSDisplay EDID YAML override
+  DSHOST_ALT_EDID_CONFIG         alternate EDID YAML for TCID10
+  DSHOST_EXPECTED_MS12_CONFIG    exact MS12 value expected by TCID04 (optional)
   HDMIOUT_VCOMPONENT_API_URL     default http://TARGET_HOST:8083/api/postKVP
   AUTO_ACTIVATE_PLUGINS=0        disable lifecycle management
 
@@ -259,8 +261,8 @@ is treated only as unconfirmed delivery; the testcase must subsequently read
 the exact expected bytes through readHostEDID before it can pass.
 
 Profile selection: RDK_PROFILE is read from DSHOST_PROFILE, the RDK_PROFILE
-environment variable, or /etc/device.properties. STB-only cases TCID01, 02, 03,
-05 and 06 are skipped on TV; TCID08 is skipped unless the profile is TV; MS12
+environment variable, or /etc/device.properties. STB-only cases TCID01, 03,
+05, 06, 09 and 10 are skipped on TV; TCID08 is skipped unless the profile is TV; MS12
 cases TCID04 and TCID07 run on both.
 
 Test cases
@@ -277,6 +279,10 @@ TCID07 Deactivates DeviceSettings, verifies getSupportedMS12Config is rejected,
        then reactivates it and verifies recovery.
 TCID08 On TV, reads and writes back the AVInput port-0 EDID and verifies
        readHostEDID returns the same bytes.
+TCID09 Establishes the approved EDID, sends hotplug=false, verifies readHostEDID
+       returns the "unknown" fallback, then restores the approved EDID.
+TCID10 Sends a different (alternate) EDID and verifies readHostEDID returns the
+       new bytes, then restores the approved EDID.
 
 CPU temperature and chipset ID are not DSHost APIs. Preferred sleep mode and
 dsGetVersion and deprecated DeviceInfo.hostedid are not DSHost APIs under test.

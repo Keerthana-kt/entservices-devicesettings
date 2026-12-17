@@ -80,7 +80,7 @@ uint32_t dHostAIDLImpl::GetEDID(uint8_t edId[], const uint16_t edIdLength)
     if (edId == nullptr || edIdLength == 0) {
         return Core::ERROR_BAD_REQUEST;
     }
-
+    std::memset(edId, 0, edIdLength);
     DSLOG_INFO("edIdLength=%u, profileType=%d (TV=%d, STB=%d)", edIdLength, profileType, TV, STB);
 
     if (profileType == STB) {

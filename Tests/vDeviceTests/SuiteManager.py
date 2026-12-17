@@ -146,6 +146,8 @@ SUITES = {
                     "TCID06_HostEDIDWithoutDeviceSettings",
                     "TCID07_MS12WithoutDeviceSettings",
                     "TCID08_TVHdmiInputHostEDIDRead",
+                    "TCID09_STBHostEDIDDisconnect",
+                    "TCID10_STBHostEDIDUpdate",
                 ],
             },
         },

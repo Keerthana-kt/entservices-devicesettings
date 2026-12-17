@@ -24,7 +24,9 @@ if EVENT_TIMEOUT <= 0:
     raise ValueError("DSHost event timeout must be positive")
 
 BASE_DIR = Path(__file__).resolve().parent
-PORT0_HOTPLUG_YAML = BASE_DIR / "vcomponent_configurations" / "dshost" / "commands" / "hdmioutput_hotplug_state.yaml"
+COMMANDS_DIR = BASE_DIR / "vcomponent_configurations" / "dshost" / "commands"
+PORT0_HOTPLUG_YAML = COMMANDS_DIR / "hdmioutput_hotplug_state.yaml"
+PORT0_DISCONNECT_YAML = COMMANDS_DIR / "hdmioutput_hotplug_disconnected.yaml"
 
 
 def get_rdk_profile():
@@ -69,6 +71,10 @@ def _default_edid_config():
 
 DSHOST_EDID_CONFIG = os.environ.get(
     "DSHOST_EDID_CONFIG", _default_edid_config()
+)
+DSHOST_ALT_EDID_CONFIG = os.environ.get(
+    "DSHOST_ALT_EDID_CONFIG",
+    str(COMMANDS_DIR / "hdmioutput_edid_read_alt.yaml"),
 )
 HDMIOUT_VCOMPONENT_API_URL = os.environ.get(
     "HDMIOUT_VCOMPONENT_API_URL"
